@@ -1,17 +1,38 @@
-from machine import Pin, SoftI2C
+from machine import Pin
+import time
 
-#I2C magistrala radi sa dve lininje za komunikaciju (+masa)
-scl = Pin("PB13")
-sda = Pin("PB14")
-#Definisemo softversku kontrolu I2C magistrale
-i2c = SoftI2C(scl, sda)
+PIN_ZELENA = "PA5"
+PIN_PLAVA = "PB15"
+PIN_TASTER = "PC13"
+DEBOUNCE_MS  = 20
+PERIODA_MS = 500
 
-#Maksimalna adresa koja moze da se adresira sa 7 bita je 0111 1111 tj. 0x7F
-for adresa in range(0, 0x7F):
-    try:
-        #Ukoliko dobijemo odgovor na magistrali, zabelezimo adresu sa koje smo dobili odgovor
-        i2c.writeto(adresa, bytearray([0x0]))
-        print(f"Pronadjen uredjaj na adresi: {adresa}")
-    except Exception:
-        #Ukoliko nema odgovora, preskace se greska koju vraca metoda writeto
-        pass
+zelenaDioda = Pin(PIN_ZELENA, Pin.OUT, value=0)
+plavaDioda = Pin(PIN_PLAVA, Pin.OUT, value=0)
+taster = Pin(PIN_TASTER, Pin.IN)
+
+flag = False
+
+def prekidna_rutina(pin):
+    global flag
+    flag = True                     # samo najava dogadjaja
+
+taster.irq(trigger=Pin.IRQ_FALLING, handler=prekidna_rutina)
+
+poslednji_treptaj = time.ticks_ms()
+
+
+while True:
+    # 1) obrada pritiska - proverava se svake milisekunde, ne svakih 500
+    if flag:
+        time.sleep_ms(DEBOUNCE_MS)   # odskoci za to vreme ponovo postave flag...
+        flag = False                # ...pa se brise TEK POSLE cekanja
+        if taster.value() == 0:     # i dalje pritisnut -> pravi pritisak
+            plavaDioda.value(not plavaDioda.value())
+
+    # 2) treperenje bez blokiranja petlje
+    if time.ticks_diff(time.ticks_ms(), poslednji_treptaj) >= PERIODA_MS:
+        zelenaDioda.value(not zelenaDioda.value())
+        poslednji_treptaj = time.ticks_add(poslednji_treptaj, PERIODA_MS)
+
+    time.sleep_ms(1)
